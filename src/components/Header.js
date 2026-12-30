@@ -1,103 +1,149 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { NavLink, Link } from "react-router-dom";
-import logo from "../assets/Glenn_Quagmire-removebg-preview.png";
-import mylogo from "../assets/moon.png";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, Link, useLocation } from "react-router-dom";
+import {
+  SearchIcon,
+  MenuIcon,
+  SunIcon,
+  MoonIcon,
+  BookmarkIcon,
+  CloseIcon,
+} from "./Icons";
+import { useWatchlist } from "../context/WatchlistContext";
 
-export const Header = () => {
-  const [hidden, setHidden] = useState(true);
-  const [dark, setDark] = useState(JSON.parse(localStorage.getItem("dark")) || false);
+const getSectionLabel = (pathname) => {
+  if (pathname === "/") return "Discover / Now Playing";
+  if (pathname.startsWith("/movie/popular")) return "Popular Movies";
+  if (pathname.startsWith("/movie/top")) return "Top Rated";
+  if (pathname.startsWith("/movie/upcoming")) return "Upcoming Releases";
+  if (pathname.startsWith("/movie/watch")) return "Watch Now · HLS Studio";
+  if (pathname.startsWith("/watchlist")) return "My Watchlist";
+  if (pathname.startsWith("/search")) return "Search Results";
+  if (pathname.startsWith("/movie/")) return "Movie Overview";
+  return "MovieDex";
+};
+
+export const Header = ({ onOpenSidebar, dark, onToggleTheme }) => {
+  const [query, setQuery] = useState("");
   const navigate = useNavigate();
+  const location = useLocation();
+  const inputRef = useRef(null);
+  const { watchlist } = useWatchlist();
 
+  // Keyboard shortcut: press "/" to focus search bar
   useEffect(() => {
-    localStorage.setItem("dark", JSON.stringify(dark));
-    if (dark) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [dark]);
+    const handleKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      if (
+        e.key === "/" &&
+        tag !== "INPUT" &&
+        tag !== "TEXTAREA" &&
+        tag !== "SELECT"
+      ) {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
-  const activeClass = "block text-2xl py-2 px-3 bg-teal-700 rounded md:bg-transparent md:text-teal-600 md:p-0 md:dark:text-teal-600";
-  const inactiveClass = "block text-2xl py-2 px-3 text-black rounded hover:bg-teal-600 md:hover:bg-transparent md:hover:text-teal-600 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700";
-
-  const handleSubmit=(event)=>{
+  const handleSubmit = (event) => {
     event.preventDefault();
-    const queryTerm=event.target.search.value;
-    event.target.reset();
-    return navigate(`/search?q=${queryTerm}`)
-  }
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    navigate(`/search?q=${encodeURIComponent(trimmed)}`);
+    inputRef.current?.blur();
+  };
 
   return (
-    <header>
-      <nav className="font-caveat bg-gray-900 border-gray-200 dark:bg-gray-900">
-        <div className="max-w-screen-xl flex flex-wrap items-center justify-between mx-auto p-4">
-          <Link to="/" className="flex items-center space-x-3 rtl:space-x-reverse">
-            <img src={logo} className="h-12 w-11 rounded-lg" alt="Movieflix Logo" />
-            <span className="self-center text-5xl text-teal-600 font-semibold whitespace-nowrap dark:text-white">MovieDex</span>
-          </Link>
-          <div className="flex md:order-2">
-            <button onClick={() => setHidden(!hidden)} type="button" data-collapse-toggle="navbar-search" aria-controls="navbar-search" aria-expanded="false" className="md:hidden text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 focus:outline-none focus:ring-4 focus:ring-gray-200 dark:focus:ring-gray-700 rounded-lg text-sm p-2.5 me-1">
-              <svg className="w-5 h-5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20">
-                <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m19 19-4-4m0-7A7 7 0 1 1 1 8a7 7 0 0 1 14 0Z" />
-              </svg>
-              <span className="sr-only">Search</span>
-            </button>
-            <div className="flex justify-between">
-              <button onClick={() => setDark(!dark)} type="button" className="px-1 bg-gray-600 border border-white hover:bg-blue-700 hover:text-white focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm p-2.5 text-center inline-flex items-center me-2 dark:border-blue-500 dark:text-blue-500 dark:hover:text-white dark:focus:ring-blue-800 dark:hover:bg-blue-500">
-                <img src={mylogo} alt="Light Mode icon" className="w-10 h-6" />
-              </button>
-              <div className="relative hidden md:block">
-                <div className="absolute inset-y--0.1 start--1 flex items-center ps-4 pointer-events-none h-12 w-12">
-                  <svg className="w-5 h-10 text-gray-500 dark:text-gray-400" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20">
-                    <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m19 19-4-4m0-7A7 7 0 1 1 1 8a7 7 0 0 1 14 0Z" />
-                  </svg>
-                  <span className="sr-only">Search icon</span>
-                </div>
-                <form onSubmit={handleSubmit}>
-                  <input type="text" id="search-navbar" name="search" className="block w-full h-12 p-2 ps-10 text-m text-black border border-gray-300 rounded-lg bg-gray-50 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="Search..." autoComplete="off" />
-                </form>
-                </div>
-            </div>
-            <button onClick={() => setHidden(!hidden)} data-collapse-toggle="navbar-search" type="button" className="inline-flex items-center p-2 w-10 h-10 justify-center text-sm text-gray-500 rounded-lg md:hidden hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:text-gray-400 dark:hover:bg-gray-700 dark:focus:ring-gray-600" aria-controls="navbar-search" aria-expanded="false" >
-              <span className="sr-only">Open main menu</span>
-              <svg className="w-5 h-5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 17 14">
-                <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M1 1h15M1 7h15M1 13h15" />
-              </svg>
-            </button>
-          </div>
-          <div className={`items-center justify-between ${hidden ? "hidden" : ""} w-full md:flex md:w-auto md:order-1`} id="navbar-search">
-            <div className="relative mt-3 md:hidden">
-              <div className="absolute inset-y-0 start-0 flex items-center ps-3 pointer-events-none">
-                <svg className="w-4 h-4 text-gray-500 dark:text-gray-400" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20">
-                  <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m19 19-4-4m0-7A7 7 0 1 1 1 8a7 7 0 0 1 14 0Z" />
-                </svg>
-              </div>
-              <form onSubmit={handleSubmit}>
-                <input type="text" id="search-navbar" name="search" className="block w-full p-2 ps-10 text-sm text-gray-900 border border-gray-300 rounded-lg bg-gray-50 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" placeholder="Search..." autoComplete="off" />
-              </form>
-            </div>
-            <ul className="flex flex-col p-4 md:p-0 mt-4 font-medium border border-gray-100 rounded-lg bg-gray-50 md:space-x-8 rtl:space-x-reverse md:flex-row md:mt-0 md:border-0 md:bg-transparent dark:bg-gray-800 md:dark:bg-gray-900 dark:border-gray-700">
-              <li>
-                <NavLink to="/" className={({ isActive }) => isActive ? activeClass : inactiveClass}>Home</NavLink>
-              </li>
-              <li>
-                <NavLink to="movie/popular" className={({ isActive }) => isActive ? activeClass : inactiveClass}>Popular</NavLink>
-              </li>
-              <li>
-                <NavLink to="movie/top" className={({ isActive }) => isActive ? activeClass : inactiveClass}>Top-Rated</NavLink>
-              </li>
-              <li>
-                <NavLink to="movie/upcoming" className={({ isActive }) => isActive ? activeClass : inactiveClass}>Upcoming</NavLink>
-              </li>
-              <li>
-                <NavLink to="movie/watch" className={({ isActive }) => isActive ? activeClass : inactiveClass}>Watch now</NavLink>
-              </li>
-            </ul>
+    <header className="sticky top-0 z-30 h-16 bg-white/80 dark:bg-[#090B10]/80 backdrop-blur-xl border-b border-slate-200/80 dark:border-[#1E2534]">
+      <div className="h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+        {/* Left: Mobile Menu + Breadcrumb */}
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onOpenSidebar}
+            className="lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
+            aria-label="Open navigation menu"
+          >
+            <MenuIcon className="w-5 h-5" />
+          </button>
+
+          <div className="hidden sm:flex items-center gap-2 text-sm min-w-0">
+            <span className="h-2 w-2 rounded-full bg-cyan-500 shrink-0" />
+            <span className="font-display font-semibold text-slate-800 dark:text-slate-100 truncate">
+              {getSectionLabel(location.pathname)}
+            </span>
           </div>
         </div>
-        <hr className="border-t-4 border-gray-200 dark:border-gray-700 w-50" />
-      </nav>
+
+        {/* Center/Right: Global Search Command Input */}
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 max-w-md relative group"
+          role="search"
+        >
+          <SearchIcon className="w-4 h-4 text-slate-400 group-focus-within:text-cyan-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors" />
+          <input
+            ref={inputRef}
+            id="global-movie-search"
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search movies, franchises..."
+            autoComplete="off"
+            aria-label="Search movies"
+            className="w-full h-10 pl-10 pr-14 rounded-xl text-sm bg-slate-100 dark:bg-[#141923] text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 border border-slate-200 dark:border-[#222A3A] focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              aria-label="Clear search"
+            >
+              <CloseIcon className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <kbd className="hidden sm:inline-flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-400 dark:text-slate-500 bg-white dark:bg-[#0F131B] border border-slate-200 dark:border-[#2A3346] rounded">
+              /
+            </kbd>
+          )}
+        </form>
+
+        {/* Right Actions */}
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            to="/watchlist"
+            className="relative inline-flex items-center gap-2 h-10 px-3 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-[#141923] border border-slate-200 dark:border-[#222A3A] hover:border-cyan-500/40 hover:text-cyan-600 dark:hover:text-cyan-400 transition-all"
+            aria-label={`Watchlist (${watchlist.length} saved)`}
+          >
+            <BookmarkIcon className="w-4 h-4" filled={watchlist.length > 0} />
+            <span className="hidden md:inline">Watchlist</span>
+            {watchlist.length > 0 && (
+              <span className="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-cyan-500 text-white leading-none">
+                {watchlist.length}
+              </span>
+            )}
+          </Link>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="h-10 w-10 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-[#141923] border border-slate-200 dark:border-[#222A3A] hover:border-cyan-500/40 transition-all"
+            aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            {dark ? (
+              <SunIcon className="w-[18px] h-[18px] text-amber-400" />
+            ) : (
+              <MoonIcon className="w-[18px] h-[18px] text-slate-600" />
+            )}
+          </button>
+        </div>
+      </div>
     </header>
   );
 };

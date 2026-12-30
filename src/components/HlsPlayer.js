@@ -1,208 +1,318 @@
-import React, { useRef, useState, useEffect } from "react";
+import React, { useRef, useState, useEffect, useCallback } from "react";
 import Hls from "hls.js";
+import { PlayIcon, RefreshIcon, AlertCircleIcon, SlidersIcon } from "./Icons";
 
-const HlsPlayer = ({ src }) => {
+const MAX_NETWORK_RETRIES = 2;
+const MAX_MEDIA_RETRIES = 2;
+
+const normalizeStreamUrl = (rawUrl) => {
+  if (!rawUrl) return "";
+  try {
+    // Decode first so we never double-encode already encoded URLs
+    return encodeURI(decodeURI(rawUrl.trim()));
+  } catch {
+    return encodeURI(rawUrl.trim());
+  }
+};
+
+const HlsPlayer = ({ src, title = "Stream" }) => {
   const videoRef = useRef(null);
   const hlsRef = useRef(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const nativeCleanupRef = useRef(null);
+  const retriesRef = useRef({ network: 0, media: 0 });
+
+  const [status, setStatus] = useState("idle"); // idle | loading | ready | playing | paused | error
   const [error, setError] = useState(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [videoLoaded, setVideoLoaded] = useState(false);
-  const [isVisible, setIsVisible] = useState(false);
+  const [levels, setLevels] = useState([]);
+  const [activeLevel, setActiveLevel] = useState(-1); // -1 = Auto
 
-  // Fade in component on mount
-  useEffect(() => {
-    const timer = setTimeout(() => setIsVisible(true), 50);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Cleanup HLS instance when component unmounts or src changes
-  useEffect(() => {
-    return () => {
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-    };
-  }, [src]);
-
-  // Reset states when src changes
-  useEffect(() => {
-    setIsPlaying(false);
-    setVideoLoaded(false);
-    setError(null);
+  const destroyPlayer = useCallback(() => {
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
-  }, [src]);
-
-  const handlePlay = () => {
+    if (nativeCleanupRef.current) {
+      nativeCleanupRef.current();
+      nativeCleanupRef.current = null;
+    }
     const video = videoRef.current;
-    setIsLoading(true);
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+  }, []);
+
+  useEffect(() => {
+    retriesRef.current = { network: 0, media: 0 };
+    setStatus("idle");
+    setError(null);
+    setLevels([]);
+    setActiveLevel(-1);
+    return () => {
+      destroyPlayer();
+    };
+  }, [src, destroyPlayer]);
+
+  const handlePlay = useCallback(() => {
+    const video = videoRef.current;
+    const cleanSrc = normalizeStreamUrl(src);
+    if (!video || !cleanSrc) {
+      setStatus("error");
+      setError("Invalid stream URL provided.");
+      return;
+    }
+
+    destroyPlayer();
+    retriesRef.current = { network: 0, media: 0 };
+    setStatus("loading");
     setError(null);
 
     if (Hls.isSupported()) {
-      // Destroy existing HLS instance if any
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-      }
-
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
       });
-      
       hlsRef.current = hls;
 
-      // Error handling
-      hls.on(Hls.Events.ERROR, (event, data) => {
-        console.error("HLS Error:", data);
-        
-        if (data.fatal) {
-          setIsLoading(false);
-          
-          switch (data.type) {
-            case Hls.ErrorTypes.NETWORK_ERROR:
-              setError("Network error: Unable to load video. Please check your connection and try again.");
-              // Try to recover
-              hls.startLoad();
-              break;
-            case Hls.ErrorTypes.MEDIA_ERROR:
-              setError("Media error: Unable to play video. Attempting to recover...");
-              hls.recoverMediaError();
-              break;
-            default:
-              setError("Unable to load video. Please try again later.");
-              hls.destroy();
-              hlsRef.current = null;
-              break;
-          }
-        }
-      });
+      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+        setError(null);
+        const parsedLevels = Array.isArray(data.levels)
+          ? data.levels.map((lvl, idx) => ({
+              index: idx,
+              label: lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`,
+              bitrate: lvl.bitrate || 0,
+            }))
+          : [];
+        setLevels(parsedLevels);
+        setActiveLevel(-1);
+        setStatus("ready");
 
-      hls.loadSource(src);
-      hls.attachMedia(video);
-      
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        setIsLoading(false);
-        setVideoLoaded(true);
-        video.play()
-          .then(() => {
-            setIsPlaying(true);
-          })
-          .catch(err => {
-            console.log("Play failed:", err);
-            setError("Playback failed. Please try again.");
-            setIsLoading(false);
+        video
+          .play()
+          .then(() => setStatus("playing"))
+          .catch(() => {
+            // Autoplay might be blocked; controls remain available
+            setStatus("paused");
           });
       });
+
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!data.fatal) return;
+
+        if (
+          data.type === Hls.ErrorTypes.NETWORK_ERROR &&
+          retriesRef.current.network < MAX_NETWORK_RETRIES
+        ) {
+          retriesRef.current.network += 1;
+          hls.startLoad();
+          return;
+        }
+
+        if (
+          data.type === Hls.ErrorTypes.MEDIA_ERROR &&
+          retriesRef.current.media < MAX_MEDIA_RETRIES
+        ) {
+          retriesRef.current.media += 1;
+          hls.recoverMediaError();
+          return;
+        }
+
+        const msg =
+          data.type === Hls.ErrorTypes.NETWORK_ERROR
+            ? "Network error: unable to load this HLS stream. Verify the URL or CORS headers and try again."
+            : data.type === Hls.ErrorTypes.MEDIA_ERROR
+            ? "Media decoding error: the browser could not play this stream."
+            : "Unable to initialize video playback for this stream.";
+
+        setError(msg);
+        setStatus("error");
+        hls.destroy();
+        hlsRef.current = null;
+      });
+
+      hls.loadSource(cleanSrc);
+      hls.attachMedia(video);
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      // Native HLS support (Safari)
-      video.src = src;
-      
-      video.addEventListener('loadedmetadata', () => {
-        setIsLoading(false);
-        setVideoLoaded(true);
-      });
+      const onLoadedMetadata = () => {
+        setError(null);
+        setStatus("ready");
+        video
+          .play()
+          .then(() => setStatus("playing"))
+          .catch(() => setStatus("paused"));
+      };
+      const onError = () => {
+        setError("Unable to load native HLS video stream. Please try again.");
+        setStatus("error");
+      };
 
-      video.addEventListener('error', () => {
-        setIsLoading(false);
-        setError("Unable to load video. Please try again.");
-      });
+      video.addEventListener("loadedmetadata", onLoadedMetadata);
+      video.addEventListener("error", onError);
+      nativeCleanupRef.current = () => {
+        video.removeEventListener("loadedmetadata", onLoadedMetadata);
+        video.removeEventListener("error", onError);
+      };
 
-      video.play()
-        .then(() => {
-          setIsPlaying(true);
-        })
-        .catch(err => {
-          console.log("Play failed:", err);
-          setError("Playback failed. Please try again.");
-          setIsLoading(false);
-        });
+      video.src = cleanSrc;
+      video.load();
     } else {
-      setIsLoading(false);
+      setStatus("error");
       setError("Your browser does not support HLS video playback.");
+    }
+  }, [src, destroyPlayer]);
+
+  const handleQualityChange = (e) => {
+    const val = Number(e.target.value);
+    setActiveLevel(val);
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = val;
     }
   };
 
-  const handleRetry = () => {
-    setError(null);
-    handlePlay();
-  };
+  const statusConfig = {
+    idle: { label: "Ready", dot: "bg-slate-400", text: "text-slate-400" },
+    loading: { label: "Buffering", dot: "bg-amber-400 animate-pulse", text: "text-amber-400" },
+    ready: { label: "Stream Loaded", dot: "bg-cyan-400", text: "text-cyan-400" },
+    playing: { label: "Playing", dot: "bg-emerald-400 animate-pulse", text: "text-emerald-400" },
+    paused: { label: "Paused", dot: "bg-sky-400", text: "text-sky-400" },
+    error: { label: "Error", dot: "bg-rose-500", text: "text-rose-400" },
+  }[status];
+
+  const hasLoadedVideo = status === "ready" || status === "playing" || status === "paused";
 
   return (
-    <div className={`text-center mt-5 transition-opacity duration-300 ${
-      isVisible ? 'opacity-100' : 'opacity-0'
-    }`}>
-      {/* Responsive video container with max-width and centered */}
-      <div className="w-full max-w-5xl mx-auto">
-        {/* Video wrapper to maintain 16:9 aspect ratio */}
-        <div className="relative w-full" style={{ paddingBottom: '56.25%' }}>
-          <video
-            ref={videoRef}
-            controls
-            className={`absolute top-0 left-0 w-full h-full rounded-xl shadow-2xl shadow-blue-500/20 bg-black transition-opacity duration-300 ${
-              videoLoaded ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
-          
-          {/* Loading Spinner Overlay with smooth fade */}
-          <div className={`absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-75 rounded-xl transition-opacity duration-300 ${
-            isLoading ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}>
-            <div className="relative w-16 h-16">
-              <div className="absolute inset-0 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-            </div>
-            <p className="mt-4 text-white text-lg font-semibold animate-pulse">
-              Loading video...
+    <div className="bg-white dark:bg-[#141923] border border-slate-200 dark:border-[#222A3A] rounded-2xl overflow-hidden shadow-card">
+      {/* 16:9 Cinema Stage */}
+      <div className="relative aspect-video w-full bg-[#05070B]">
+        <video
+          ref={videoRef}
+          controls
+          playsInline
+          onPlay={() => setStatus("playing")}
+          onPause={() => {
+            if (status !== "loading" && status !== "error" && status !== "idle") {
+              setStatus("paused");
+            }
+          }}
+          className={`w-full h-full object-contain transition-opacity duration-300 ${
+            hasLoadedVideo ? "opacity-100" : "opacity-0"
+          }`}
+        />
+
+        {/* Idle Overlay */}
+        {status === "idle" && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[radial-gradient(ellipse_at_center,rgba(6,182,212,0.16),rgba(5,7,11,0.96)_70%)]">
+            <button
+              type="button"
+              onClick={handlePlay}
+              className="group relative flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-cyan-500 to-teal-500 text-white shadow-glow hover:scale-105 active:scale-95 transition-transform"
+              aria-label={`Play ${title}`}
+            >
+              <PlayIcon className="w-8 h-8 ml-1" filled />
+            </button>
+            <h3 className="mt-5 font-display text-lg sm:text-xl font-bold text-white">
+              {title}
+            </h3>
+            <p className="mt-1.5 text-xs sm:text-sm text-slate-400">
+              Click play to initialize adaptive HLS streaming
             </p>
           </div>
+        )}
 
-          {/* Error Message Overlay with smooth fade */}
-          <div className={`absolute inset-0 flex flex-col items-center justify-center bg-black bg-opacity-90 rounded-xl transition-opacity duration-300 p-6 ${
-            error && !isLoading ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}>
-            <div className="bg-red-900 bg-opacity-50 border-2 border-red-500 rounded-lg p-6 max-w-md transform transition-all duration-300 hover:scale-105">
-              <div className="flex items-center justify-center mb-4">
-                <svg 
-                  className="w-12 h-12 text-red-500 animate-pulse" 
-                  fill="none" 
-                  stroke="currentColor" 
-                  viewBox="0 0 24 24"
-                >
-                  <path 
-                    strokeLinecap="round" 
-                    strokeLinejoin="round" 
-                    strokeWidth={2} 
-                    d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" 
-                  />
-                </svg>
+        {/* Loading Overlay */}
+        {status === "loading" && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm">
+            <div className="w-12 h-12 rounded-full border-[3px] border-cyan-500/30 border-t-cyan-400 animate-spin" />
+            <p className="mt-4 text-sm font-medium text-slate-200">
+              Connecting to HLS manifest...
+            </p>
+          </div>
+        )}
+
+        {/* Error Overlay */}
+        {status === "error" && (
+          <div className="absolute inset-0 flex items-center justify-center p-6 bg-black/90 backdrop-blur-sm">
+            <div className="max-w-md w-full bg-[#181116] border border-rose-500/30 rounded-2xl p-6 text-center">
+              <div className="mx-auto w-11 h-11 rounded-full bg-rose-500/15 flex items-center justify-center text-rose-400 mb-3">
+                <AlertCircleIcon className="w-6 h-6" />
               </div>
-              <p className="text-red-200 text-center mb-4 font-semibold">
+              <h4 className="font-display font-bold text-white text-base mb-1.5">
+                Playback Interrupted
+              </h4>
+              <p className="text-xs sm:text-sm text-rose-200/80 leading-relaxed mb-5">
                 {error}
               </p>
               <button
-                onClick={handleRetry}
-                className="w-full px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg transition-all duration-200 transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-4 focus:ring-red-500 focus:ring-opacity-50"
+                type="button"
+                onClick={handlePlay}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition-colors"
               >
-                Retry
+                <RefreshIcon className="w-4 h-4" />
+                Retry Stream
               </button>
             </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Play Button - Hidden when playing with fade transition */}
-      <div className={`transition-opacity duration-300 ${
-        !isPlaying && !isLoading ? 'opacity-100' : 'opacity-0 pointer-events-none'
-      }`}>
-        <button
-          onClick={handlePlay}
-          className="mt-8 px-8 py-4 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold rounded-lg shadow-lg transform transition-all duration-200 hover:scale-105 hover:shadow-xl active:scale-95 cursor-pointer focus:outline-none focus:ring-4 focus:ring-blue-500 focus:ring-opacity-50"
-        >
-          Play Stream
-        </button>
+      {/* Telemetry & Control Bar */}
+      <div className="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-[#222A3A] bg-slate-50 dark:bg-[#0F131B]">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="inline-flex items-center gap-2 text-xs font-mono font-medium shrink-0">
+            <span className={`w-2 h-2 rounded-full ${statusConfig.dot}`} />
+            <span className={statusConfig.text}>{statusConfig.label}</span>
+          </span>
+          <span className="text-slate-300 dark:text-slate-700">|</span>
+          <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+            {title}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {levels.length > 0 && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141923] border border-slate-200 dark:border-[#222A3A]">
+              <SlidersIcon className="w-3.5 h-3.5 text-slate-400" />
+              <select
+                value={activeLevel}
+                onChange={handleQualityChange}
+                aria-label="Stream quality"
+                className="bg-transparent text-xs font-mono font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                <option value={-1} className="bg-white dark:bg-[#141923]">
+                  Auto
+                </option>
+                {levels.map((lvl) => (
+                  <option
+                    key={lvl.index}
+                    value={lvl.index}
+                    className="bg-white dark:bg-[#141923]"
+                  >
+                    {lvl.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handlePlay}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/25 hover:bg-cyan-500/25 transition-colors"
+          >
+            {status === "idle" ? (
+              <>
+                <PlayIcon className="w-3.5 h-3.5" filled />
+                Start Stream
+              </>
+            ) : (
+              <>
+                <RefreshIcon className="w-3.5 h-3.5" />
+                Reload
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );

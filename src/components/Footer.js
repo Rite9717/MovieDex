@@ -1,36 +1,71 @@
-import logo from "../assets/Glenn_Quagmire-removebg-preview.png"
-import insta from "../assets/instagram.png";
-import twitter from "../assets/twitter.png";
-import github from "../assets/github-sign.png";
 import { Link } from "react-router-dom";
+import { LogoMark, GithubIcon } from "./Icons";
 
 export const Footer = () => {
+  const year = new Date().getFullYear();
+
   return (
-    <footer className=" font-caveat bg-gray-900 rounded-0 shadow dark:bg-gray-900 ">
-          <div className="w-full max-w-screen-xl mx-auto p-4 md:py-8">
-              <div className="sm:flex sm:items-center sm:justify-between">
-                  <Link to="/" className="flex items-center mb-4 sm:mb-0 space-x-3 rtl:space-x-reverse">
-                      <img src={logo} className="h-10 rounded-xl" alt="MovieFlix" />
-                      <span className="self-center text-5xl text-teal-600 font-semibold whitespace-nowrap text- dark:text-white">MovieFlix</span>
-                  </Link>
-                  <ul className="flex flex-start items-center bg-gray-900 mb-6 text-1xl font-large text-white sm:mb-0 dark:text-gray-400">
-                      <li className="flex flex-start">
-                          <img src={ twitter } alt="twitter" className="h-6 w-6" />
-                          <a href="https://x.com/Riteshkuma97619?t=lkWfEAKMHehkM9LqFu1_kw&s=09" target="_blank" rel="noreferrer" className="hover:underline me-4 md:me-6 ml-2 text-3xl">Twitter</a>
-                      </li>
-                      <li className="flex flex-start">
-                          <img src={ insta } alt="instagram" className="h-6 w-6" />
-                          <a href="https://www.instagram.com/rite_261?igsh=bzdubzNhbW1rcGM2" target="_blank" rel="noreferrer" className="hover:underline me-4 md:me-6 ml-2 text-3xl">Instagram</a>
-                      </li>
-                      <li className="flex flex-start">
-                          <img src={ github } alt="github" className="h-7 w-7" />
-                          <a href="https://github.com/Rite9717/Ritesh.git" target="_blank" rel="noreferrer" className="hover:underline ml-2 text-3xl">GitHub</a>
-                      </li>
-                  </ul>
-              </div>
-              <hr className="my-6 border-gray-200 sm:mx-auto dark:border-gray-700 lg:my-8" />
-              <span className="block text-3xl text-gray-500 sm:text-center dark:text-gray-400">© 2023 <a href="https://flowbite.com/" className="hover:underline">MovieFlix™</a>. All Rights Reserved.</span>
+    <footer className="mt-auto border-t border-slate-200/80 dark:border-[#1E2534] bg-white/60 dark:bg-[#0B0E14]">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+          <div className="flex items-center gap-3">
+            <LogoMark className="w-7 h-7" />
+            <div>
+              <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                Movie<span className="text-cyan-500">Dex</span>
+              </span>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Movie discovery dashboard &amp; adaptive HLS cinema player.
+              </p>
+            </div>
           </div>
-      </footer>
-  )
-}
+
+          <div className="flex flex-wrap items-center gap-5 text-xs font-medium text-slate-500 dark:text-slate-400">
+            <Link to="/" className="hover:text-cyan-500 transition-colors">
+              Discover
+            </Link>
+            <Link to="/movie/popular" className="hover:text-cyan-500 transition-colors">
+              Popular
+            </Link>
+            <Link to="/movie/top" className="hover:text-cyan-500 transition-colors">
+              Top Rated
+            </Link>
+            <Link to="/movie/watch" className="hover:text-cyan-500 transition-colors">
+              Watch Now
+            </Link>
+            <a
+              href="https://github.com/Rite9717/MovieDex"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              <GithubIcon className="w-3.5 h-3.5" />
+              GitHub
+            </a>
+            <a
+              href="https://x.com/Riteshkuma97619"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              X / Twitter
+            </a>
+            <a
+              href="https://www.instagram.com/rite_261"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              Instagram
+            </a>
+          </div>
+        </div>
+
+        <div className="mt-6 pt-5 border-t border-slate-200/70 dark:border-[#1E2534] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-400 dark:text-slate-500">
+          <span>© {year} MovieDex. All rights reserved.</span>
+          <span>Data provided by The Movie Database (TMDB).</span>
+        </div>
+      </div>
+    </footer>
+  );
+};
