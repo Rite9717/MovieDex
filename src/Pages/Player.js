@@ -5,18 +5,11 @@ import { PlayIcon, FilmIcon, CheckIcon } from "../components/Icons";
 
 const STREAMS = [
   {
-    id: "fantastic-four",
-    name: "The Fantastic Four",
-    subtitle: "Adaptive HLS · GCS Bucket",
+    id: "doomsday",
+    name: "Doomsday",
+    subtitle: "Adaptive HLS",
     format: "HLS / m3u8",
-    url: "https://storage.googleapis.com/ritesh_movies/movie/Fantastic four/master.m3u8",
-  },
-  {
-    id: "conjuring-last-rites",
-    name: "The Conjuring: Last Rites",
-    subtitle: "Adaptive HLS · GCS Bucket",
-    format: "HLS / m3u8",
-    url: "https://storage.googleapis.com/ritesh_movies/movie/Conjuring The Last Rites/master.m3u8",
+    url: "https://moviedex-media.riteshnkumar261.workers.dev/doomsday/master.m3u8",
   },
 ];
 
