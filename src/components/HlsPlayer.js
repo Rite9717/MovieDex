@@ -1,6 +1,12 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
 import Hls from "hls.js";
-import { PlayIcon, RefreshIcon, AlertCircleIcon, SlidersIcon } from "./Icons";
+import {
+  PlayIcon,
+  RefreshIcon,
+  AlertCircleIcon,
+  SlidersIcon,
+  VolumeIcon,
+} from "./Icons";
 
 const MAX_NETWORK_RETRIES = 2;
 const MAX_MEDIA_RETRIES = 2;
@@ -25,6 +31,8 @@ const HlsPlayer = ({ src, title = "Stream" }) => {
   const [error, setError] = useState(null);
   const [levels, setLevels] = useState([]);
   const [activeLevel, setActiveLevel] = useState(-1); // -1 = Auto
+  const [audioTracks, setAudioTracks] = useState([]);
+  const [activeAudioTrack, setActiveAudioTrack] = useState(0);
 
   const destroyPlayer = useCallback(() => {
     if (hlsRef.current) {
@@ -49,6 +57,8 @@ const HlsPlayer = ({ src, title = "Stream" }) => {
     setError(null);
     setLevels([]);
     setActiveLevel(-1);
+    setAudioTracks([]);
+    setActiveAudioTrack(0);
     return () => {
       destroyPlayer();
     };
@@ -75,6 +85,29 @@ const HlsPlayer = ({ src, title = "Stream" }) => {
       });
       hlsRef.current = hls;
 
+      const formatAudioTracks = (tracks) =>
+        Array.isArray(tracks)
+          ? tracks.map((track, idx) => {
+              const lang = track.lang ? track.lang.toUpperCase() : "";
+              const name = track.name || lang || `Audio ${idx + 1}`;
+              return {
+                index: idx,
+                label: lang && !name.toUpperCase().includes(lang) ? `${name} (${lang})` : name,
+              };
+            })
+          : [];
+
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_, data) => {
+        setAudioTracks(formatAudioTracks(data.audioTracks));
+        setActiveAudioTrack(hls.audioTrack >= 0 ? hls.audioTrack : 0);
+      });
+
+      hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_, data) => {
+        if (typeof data.id === "number") {
+          setActiveAudioTrack(data.id);
+        }
+      });
+
       hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
         setError(null);
         const parsedLevels = Array.isArray(data.levels)
@@ -86,6 +119,8 @@ const HlsPlayer = ({ src, title = "Stream" }) => {
           : [];
         setLevels(parsedLevels);
         setActiveLevel(-1);
+        setAudioTracks(formatAudioTracks(hls.audioTracks));
+        setActiveAudioTrack(hls.audioTrack >= 0 ? hls.audioTrack : 0);
         setStatus("ready");
 
         video
@@ -136,6 +171,23 @@ const HlsPlayer = ({ src, title = "Stream" }) => {
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
       const onLoadedMetadata = () => {
         setError(null);
+        // Native Safari HLS audio track support
+        if (video.audioTracks && video.audioTracks.length > 0) {
+          const nativeTracks = [];
+          let enabledIdx = 0;
+          for (let i = 0; i < video.audioTracks.length; i += 1) {
+            const t = video.audioTracks[i];
+            const lang = t.language ? t.language.toUpperCase() : "";
+            const name = t.label || lang || `Audio ${i + 1}`;
+            nativeTracks.push({
+              index: i,
+              label: lang && !name.toUpperCase().includes(lang) ? `${name} (${lang})` : name,
+            });
+            if (t.enabled) enabledIdx = i;
+          }
+          setAudioTracks(nativeTracks);
+          setActiveAudioTrack(enabledIdx);
+        }
         setStatus("ready");
         video
           .play()
@@ -167,6 +219,21 @@ const HlsPlayer = ({ src, title = "Stream" }) => {
     setActiveLevel(val);
     if (hlsRef.current) {
       hlsRef.current.currentLevel = val;
+    }
+  };
+
+  const handleAudioChange = (e) => {
+    const val = Number(e.target.value);
+    setActiveAudioTrack(val);
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = val;
+      return;
+    }
+    const video = videoRef.current;
+    if (video && video.audioTracks) {
+      for (let i = 0; i < video.audioTracks.length; i += 1) {
+        video.audioTracks[i].enabled = i === val;
+      }
     }
   };
 
@@ -269,7 +336,29 @@ const HlsPlayer = ({ src, title = "Stream" }) => {
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {audioTracks.length > 1 && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141923] border border-slate-200 dark:border-[#222A3A]">
+              <VolumeIcon className="w-3.5 h-3.5 text-cyan-500" />
+              <select
+                value={activeAudioTrack}
+                onChange={handleAudioChange}
+                aria-label="Audio track"
+                className="bg-transparent text-xs font-mono font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                {audioTracks.map((track) => (
+                  <option
+                    key={track.index}
+                    value={track.index}
+                    className="bg-white dark:bg-[#141923]"
+                  >
+                    {track.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {levels.length > 0 && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#141923] border border-slate-200 dark:border-[#222A3A]">
               <SlidersIcon className="w-3.5 h-3.5 text-slate-400" />
